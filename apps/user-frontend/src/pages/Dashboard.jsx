@@ -6,6 +6,7 @@ import { Plus, ArrowUpRight, Clock, MapPin, Search, Map, Megaphone, CalendarDays
 import { api } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import CampusMapArt from '../components/CampusMapArt.jsx';
+import TicketQueueBoard from '@shared/src/components/TicketQueueBoard.jsx';
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
@@ -155,6 +156,9 @@ export default function Dashboard() {
           View my tickets <ArrowUpRight size={14} />
         </span>
       </Link>
+
+      {/* Teller queue (hardcoded demo data, same board as the admin dashboard) */}
+      <TicketQueueBoard className="md:col-span-6" />
 
       {/* Latest on the board */}
       <section className="rounded-[2rem] border border-gray-200 bg-white p-6 shadow-sm md:col-span-3">

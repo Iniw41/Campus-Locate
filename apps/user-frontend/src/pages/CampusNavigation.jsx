@@ -11,7 +11,8 @@ const GEOMETRY = {
   GYM: [[152, 31], [237, 49], [223, 141], [146, 127]],
   ELEM: [[287, 56], [521, 152], [488, 191], [256, 92]],
   SAL: [[168, 135], [212, 146], [186, 271], [148, 265]],
-  PE: [[224, 158], [455, 189], [427, 297], [203, 284]],
+  PE: [[224, 136], [314, 148], [298, 276], [219, 263]],
+  CANTEEN: [[404, 226], [419, 229], [407, 292], [392, 286]],
   ALLIED: [[70, 233], [134, 233], [130, 449], [50, 442]],
   LINK: [[143, 267], [187, 277], [174, 369], [130, 369]],
   GPHYS: [[202, 286], [395, 304], [390, 334], [189, 321]],
@@ -22,10 +23,22 @@ const GEOMETRY = {
   FAO: [[269, 442], [401, 449], [401, 477], [261, 472]],
   NGE: [[315, 473], [392, 476], [382, 556], [304, 554]],
 };
+// Unnamed buildings next to the canteen (traced from the aerial photo). Drawn on the map but not selectable yet.
+const UNNAMED = [
+  [[382, 160], [431, 182], [428, 220], [401, 219], [371, 180]],
+  [[356, 192], [381, 184], [392, 208], [366, 214]],
+];
+// Faint roof line inside the P.E. area, from the aerial photo.
+const PE_ROOF_LINE = [[225, 180], [308, 187]];
 const BOUNDARY = '130,19 530,41 632,261 576,442 405,579 105,524 48,289';
 const ENTRY = { x: 406, y: 558 };
 // The map shows the short building code; long codes use a smaller label so they fit.
 const LABELS = { GPHYS: 'GPHYS' };
+// Label tweaks: custom anchor point, smaller text, or vertical text for narrow buildings.
+const LABEL_STYLE = {
+  PE: { at: [265, 166] },
+  CANTEEN: { size: 10, vertical: true },
+};
 
 const centroid = (pts) => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
 const toPoints = (pts) => pts.map((p) => p.join(',')).join(' ');
@@ -163,10 +176,15 @@ export default function CampusNavigation() {
             <path d="M115 14 C122 120 104 330 90 530" stroke="#080908" strokeWidth="30" strokeLinecap="round" fill="none" />
             <path d="M545 39 C495 92 470 200 440 330 S418 500 418 590" stroke="#080908" strokeWidth="30" strokeLinecap="round" fill="none" />
 
+            {UNNAMED.map((pts, i) => (
+              <polygon key={i} points={toPoints(pts)} fill="#242823" stroke="#3a403b" strokeWidth="1" strokeLinejoin="round" aria-hidden="true" />
+            ))}
+
             {BUILDINGS.map((b) => {
               const pts = GEOMETRY[b.id];
               if (!pts) return null;
-              const [cx, cy] = centroid(pts);
+              const ls = LABEL_STYLE[b.id] || {};
+              const [cx, cy] = ls.at || centroid(pts);
               const selected = b.id === buildingId;
               const lit = !selected && (b.id === hoverId || b.id === previewId);
               const matched = !selected && !lit && query.trim() && matchedIds.has(b.id);
@@ -194,10 +212,17 @@ export default function CampusNavigation() {
                     }}
                     strokeLinejoin="round"
                   />
+                  {b.id === 'PE' && (
+                    <line
+                      x1={PE_ROOF_LINE[0][0]} y1={PE_ROOF_LINE[0][1]} x2={PE_ROOF_LINE[1][0]} y2={PE_ROOF_LINE[1][1]}
+                      className="pointer-events-none" stroke={selected ? '#b8baa8' : '#4b524c'} strokeWidth="1"
+                    />
+                  )}
                   <text
                     x={cx} y={cy} textAnchor="middle" dominantBaseline="middle"
+                    transform={ls.vertical ? `rotate(90 ${cx} ${cy})` : undefined}
                     className="pointer-events-none select-none transition-[fill] duration-150"
-                    style={{ fill: selected ? '#1b1d1b' : lit ? '#ffffff' : '#c9cfc8', fontSize: 14, fontWeight: 700 }}
+                    style={{ fill: selected ? '#1b1d1b' : lit ? '#ffffff' : '#c9cfc8', fontSize: ls.size || 14, fontWeight: 700 }}
                   >
                     {LABELS[b.id] || b.id}
                   </text>

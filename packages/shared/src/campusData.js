@@ -36,6 +36,11 @@ export const BUILDINGS = [
   { id: 'ACAD', name: 'Academic Building', floors: 4, roomsPerFloor: 8, aliases: ['ACADEMIC'], facilities: DEFAULT_FACILITIES },
   { id: 'NGE', name: 'NGE Building', floors: 4, roomsPerFloor: 8, facilities: DEFAULT_FACILITIES },
   // Floor counts below are estimates until exact info is available.
+  {
+    id: 'CANTEEN', name: 'Campus Canteen', floors: 1, roomsPerFloor: 0, estimated: true,
+    aliases: ['CAFETERIA', 'FOOD', 'COURT'],
+    facilities: ['Dining area', 'Food stalls', 'Kitchen'],
+  },
   { id: 'GYM', name: 'Gymnasium', floors: 2, roomsPerFloor: 4, estimated: true, aliases: ['GYMNASIUM'], facilities: ['Gym court', 'Locker rooms', 'Equipment storage'] },
   { id: 'FAO', name: 'FAO Building', floors: 2, roomsPerFloor: 4, estimated: true, facilities: DEFAULT_FACILITIES },
 ];

@@ -21,6 +21,9 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { portal } from '../config/portalConfig.js';
 import TicketQueueBoard from '@shared/src/components/TicketQueueBoard.jsx';
 
+// Live teller queue from the backend (Supabase). Defined once so the board's polling effect stays stable.
+const fetchQueue = () => api('/admin/queue');
+
 const icons = { home: Home, map: Map, search: Search, megaphone: Megaphone, calendar: CalendarDays, users: Users, tickets: ClipboardList, consultation: HeartHandshake };
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
@@ -106,7 +109,7 @@ export default function Dashboard() {
       </section>
 
       {/* Teller queue (hardcoded demo data, same board as the student dashboard) */}
-      <TicketQueueBoard />
+      <TicketQueueBoard fetchSnapshot={fetchQueue} />
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Approval queue */}

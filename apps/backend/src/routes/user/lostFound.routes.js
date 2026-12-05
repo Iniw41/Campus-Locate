@@ -1,9 +1,10 @@
 import { Router } from 'express';
-import { listUserTickets, getTicket, addTicket } from '../../controllers/lostFoundController.js';
+import { wrap } from '../wrap.js';
+import * as c from '../../controllers/lostFoundController.js';
 
+const h = wrap(c);
 const r = Router();
-r.get('/', listUserTickets);
-r.get('/:id', getTicket);
-r.post('/', addTicket);
-
+r.get('/', h.listUserTickets);
+r.get('/:id', h.getTicket);
+r.post('/', h.addTicket);
 export default r;

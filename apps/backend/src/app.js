@@ -13,10 +13,16 @@ app.get('/', (req, res) => {
   res.json({
     status: 'online',
     name: 'Campus Locate API',
+    database: 'Supabase (PostgreSQL)',
     endpoints: {
-      userLostAndFound: '/api/v1/user/lost-and-found',
-      adminAuthLogin: '/api/v1/admin/auth/login (POST)',
-      adminLostAndFound: '/api/v1/admin/lost-and-found'
+      userLogin: '/api/v1/user/auth/login (POST)',
+      adminLogin: '/api/v1/admin/auth/login (POST)',
+      lostAndFound: '/api/v1/{user|admin}/lost-and-found',
+      announcements: '/api/v1/{user|admin}/announcements',
+      events: '/api/v1/{user|admin}/events',
+      consultations: '/api/v1/{user|admin}/consultations',
+      queue: '/api/v1/{user|admin}/queue',
+      notifications: '/api/v1/{user|admin}/notifications'
     }
   });
 });

@@ -1,106 +1,100 @@
-import {
-  getAllTickets,
-  getTicketById,
-  createTicket,
-  updateTicketStatus,
-  deleteTicket,
-  approveTicket,
-} from '../models/LostFound.js';
+import { getAllTickets, getVisibleTickets, getTicketById, createTicket, updateTicketStatus, deleteTicket, approveTicket } from '../models/LostFound.js';
+import { notifyAllAdmins, notifyUser } from '../models/Notification.js';
+import { httpError } from '../db/supabase.js';
+import { numId } from '../db/format.js';
 
-export const listTickets = (req, res) => {
-  res.json({ tickets: getAllTickets() });
-};
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const STATUSES = ['Lost', 'Found', 'Claimed', 'Resolved', 'Returned'];
+const clean = (v, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-export const listUserTickets = (req, res) => {
-  const userId = req.user?.id;
-  const all = getAllTickets();
-  // Return approved tickets, plus any pending tickets submitted by the current user so they see their submission
-  const visible = all.filter(
-    (t) => t.approvalStatus === 'approved' || (userId && t.createdBy === userId)
-  );
-  res.json({ tickets: visible });
-};
+// Admin: every ticket.
+export const listTickets = async (req, res) => res.json({ tickets: await getAllTickets() });
 
-export const getTicket = (req, res) => {
-  const ticket = getTicketById(req.params.id);
-  if (!ticket) return res.status(404).json({ message: 'Ticket not found.' });
+// Students: approved tickets plus their own pending ones.
+export const listUserTickets = async (req, res) => res.json({ tickets: await getVisibleTickets(req.user.id) });
+
+export const getTicket = async (req, res) => {
+  const ticket = numId(req.params.id) && (await getTicketById(req.params.id));
+  const allowed = ticket && (req.user.role === 'admin' || ticket.approvalStatus === 'approved' || ticket.createdBy === req.user.id);
+  if (!allowed) return res.status(404).json({ message: 'Ticket not found.' });
   res.json({ ticket });
 };
 
-export const addTicket = (req, res) => {
-  const { firstName, lastName, name, status, lastFound, date, time, item, description, image } = req.body;
+export const addTicket = async (req, res) => {
+  const { name, status, image } = req.body;
+  const firstName = clean(req.body.firstName, 80);
+  const lastName = clean(req.body.lastName, 80);
+  const lastFound = clean(req.body.lastFound, 200);
+  const date = clean(req.body.date, 10);
+  const time = clean(req.body.time, 5);
+  const item = clean(req.body.item, 120);
+  const description = clean(req.body.description, 2000);
 
-  // Support both separate firstName/lastName and legacy name field
-  const fName = (firstName || '').trim();
-  const lName = (lastName || '').trim();
-  const hasValidName = (fName && lName) || (name && name.trim());
-
-  if (
-    !hasValidName ||
-    !lastFound?.trim() ||
-    !date?.trim() ||
-    !time?.trim() ||
-    !item?.trim() ||
-    !description?.trim()
-  ) {
-    return res.status(400).json({ message: 'All fields except image are required.' });
+  // Both separate firstName/lastName and the legacy single name field are supported.
+  const hasValidName = (firstName && lastName) || clean(name, 160);
+  if (!hasValidName || !lastFound || !date || !time || !item || !description) {
+    throw httpError(400, 'All fields except image are required.');
+  }
+  if (!DATE_RE.test(date) || Number.isNaN(Date.parse(date))) throw httpError(400, 'A valid date is required.');
+  if (!TIME_RE.test(time)) throw httpError(400, 'A valid time is required.');
+  if (image && (typeof image !== 'string' || !/^data:image\/(png|jpe?g|webp|gif);base64,/.test(image))) {
+    throw httpError(400, 'The picture must be a PNG, JPG, WEBP or GIF image.');
   }
 
-  // Admin submissions are auto-approved; student submissions require admin approval
-  const isAdmin = req.user?.role === 'admin';
-  const approvalStatus = isAdmin ? 'approved' : 'pending';
-
-  const ticket = createTicket({
-    firstName: fName,
-    lastName: lName,
-    name: name?.trim() || `${lName}, ${fName}`,
+  // Admin submissions are auto-approved; student submissions require admin approval.
+  const isAdmin = req.user.role === 'admin';
+  const ticket = await createTicket({
+    firstName, lastName,
+    name: clean(name, 160) || `${lastName}, ${firstName}`,
     status: status === 'Found' ? 'Found' : 'Lost',
-    approvalStatus,
-    lastFound: lastFound.trim(),
-    date: date.trim(),
-    time: time.trim(),
-    item: item.trim(),
-    description: description.trim(),
+    approvalStatus: isAdmin ? 'approved' : 'pending',
+    lastFound, date, time, item, description,
     image: image || null,
-    createdBy: req.user?.id || null,
+    createdBy: req.user.id,
   });
+
+  if (!isAdmin) {
+    await notifyAllAdmins({
+      type: 'new_lost_item',
+      title: 'New Lost Item Report',
+      body: `${ticket.name} reported ${ticket.status === 'Found' ? 'a found' : 'a lost'} "${ticket.item}". Review under Lost & Found.`,
+      meta: { ticketId: ticket.id },
+    });
+  }
 
   res.status(201).json({
     ticket,
-    message: isAdmin
-      ? 'Ticket created successfully.'
-      : 'Ticket submitted! It will appear once approved by an admin.',
+    message: isAdmin ? 'Ticket created successfully.' : 'Ticket submitted! It will appear once approved by an admin.',
   });
 };
 
-export const approveTicketController = (req, res) => {
-  const approverName = req.user?.name || req.body?.updatedBy || 'Admin';
-  const ticket = approveTicket(req.params.id, approverName);
-  if (!ticket) {
-    return res.status(404).json({ message: 'Ticket not found.' });
+export const approveTicketController = async (req, res) => {
+  const ticket = numId(req.params.id) && (await approveTicket(req.params.id, req.user.name));
+  if (!ticket) return res.status(404).json({ message: 'Ticket not found.' });
+  if (ticket.createdBy && ticket.createdBy !== req.user.id) {
+    await notifyUser(ticket.createdBy, {
+      type: 'lost_item_approved',
+      title: 'Your Lost & Found Report Was Approved',
+      body: `Your report for "${ticket.item}" is now visible to everyone under Lost & Found.`,
+      meta: { ticketId: ticket.id },
+    });
   }
   res.json({ ticket, message: 'Ticket approved successfully.' });
 };
 
-export const updateStatus = (req, res) => {
-  const { status, updatedBy } = req.body;
-  const allowed = ['Lost', 'Found', 'Claimed', 'Resolved', 'Returned'];
-  if (!status || !allowed.includes(status)) {
-    return res.status(400).json({ message: `Status must be one of: ${allowed.join(', ')}` });
+export const updateStatus = async (req, res) => {
+  const { status } = req.body;
+  if (!status || !STATUSES.includes(status)) {
+    return res.status(400).json({ message: `Status must be one of: ${STATUSES.join(', ')}` });
   }
-
-  const updaterName = req.user?.name || updatedBy || 'Admin';
-  const updated = updateTicketStatus(req.params.id, status, updaterName);
-  if (!updated) {
-    return res.status(404).json({ message: 'Ticket not found.' });
-  }
+  const updated = numId(req.params.id) && (await updateTicketStatus(req.params.id, status, req.user.name));
+  if (!updated) return res.status(404).json({ message: 'Ticket not found.' });
   res.json({ ticket: updated });
 };
 
-export const removeTicket = (req, res) => {
-  const deleted = deleteTicket(req.params.id);
-  if (!deleted) {
-    return res.status(404).json({ message: 'Ticket not found.' });
-  }
+export const removeTicket = async (req, res) => {
+  const deleted = numId(req.params.id) && (await deleteTicket(req.params.id));
+  if (!deleted) return res.status(404).json({ message: 'Ticket not found.' });
   res.json({ message: 'Ticket deleted successfully.', id: Number(req.params.id) });
 };

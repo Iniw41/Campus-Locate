@@ -1,10 +1,12 @@
 // Live teller queue shown on both dashboards (student + admin): who is waiting, and what each teller is processing.
-// Data is the hardcoded simulation in ../ticketQueue.js, so both portals always show the same thing.
+// Data comes from the backend (Supabase) when the page passes `fetchSnapshot`, polled every few seconds.
+// Without it, or if the request fails, it falls back to the built-in simulation in ../ticketQueue.js.
 import { useEffect, useMemo, useState } from 'react';
 import { Ticket, Hourglass, Users, Inbox } from 'lucide-react';
 import { getQueueSnapshot, formatWait, QUEUE_CONFIG } from '../ticketQueue.js';
 
 const SHOWN_IN_QUEUE = 12;
+const POLL_MS = 5000;
 
 function useNow(intervalMs = 1000) {
   const [now, setNow] = useState(() => Date.now());
@@ -27,8 +29,8 @@ function Stat({ label, value, note, hot }) {
   );
 }
 
-function TellerCard({ teller }) {
-  const full = teller.busy === QUEUE_CONFIG.seatsPerTeller;
+function TellerCard({ teller, seatsPerTeller }) {
+  const full = teller.busy === seatsPerTeller;
   const badge = full
     ? 'bg-maroon text-white'
     : teller.busy === 0
@@ -39,7 +41,7 @@ function TellerCard({ teller }) {
       <div className="mb-2 flex items-center justify-between">
         <h4 className="text-xs font-bold uppercase tracking-[0.14em] text-gray-700">{teller.name}</h4>
         <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${badge}`}>
-          {teller.busy}/{QUEUE_CONFIG.seatsPerTeller}
+          {teller.busy}/{seatsPerTeller}
         </span>
       </div>
       <ul className="space-y-1.5">
@@ -66,10 +68,47 @@ function TellerCard({ teller }) {
   );
 }
 
-export default function TicketQueueBoard({ className = '' }) {
+// Keeps a snapshot fetched from the API "live" between polls: progress bars and waits keep moving each second.
+function ageSnapshot(remote, now) {
+  const serverNow = remote.serverTime + (now - remote.fetchedAt);
+  const elapsed = now - remote.fetchedAt;
+  return {
+    ...remote,
+    tellers: remote.tellers.map((t) => ({
+      ...t,
+      seats: t.seats.map((s) =>
+        s && s.expectedMs
+          ? { ...s, progress: Math.min(1, Math.max(0, (serverNow - s.startedAt) / s.expectedMs)), remainingMs: Math.max(0, s.startedAt + s.expectedMs - serverNow) }
+          : s
+      ),
+    })),
+    waiting: remote.waiting.map((w) => ({ ...w, waitMs: Math.max(0, w.waitMs - elapsed) })),
+  };
+}
+
+export default function TicketQueueBoard({ className = '', fetchSnapshot }) {
   const now = useNow(1000);
-  const snap = useMemo(() => getQueueSnapshot(now), [now]);
+  const [remote, setRemote] = useState(null);
+
+  useEffect(() => {
+    if (!fetchSnapshot) return undefined;
+    let stopped = false;
+    const load = async () => {
+      try {
+        const data = await fetchSnapshot();
+        if (!stopped) setRemote(data?.queue ? { ...data.queue, fetchedAt: Date.now() } : null);
+      } catch {
+        if (!stopped) setRemote(null); // API down: show the simulation instead of an empty board
+      }
+    };
+    load();
+    const timer = setInterval(load, POLL_MS);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [fetchSnapshot]);
+
+  const snap = useMemo(() => (remote ? ageSnapshot(remote, now) : getQueueSnapshot(now)), [remote, now]);
   const { stats, waiting, tellers, capacity } = snap;
+  const seatsPerTeller = snap.seatsPerTeller || QUEUE_CONFIG.seatsPerTeller;
   const shown = waiting.slice(0, SHOWN_IN_QUEUE);
 
   return (
@@ -82,7 +121,7 @@ export default function TicketQueueBoard({ className = '' }) {
           <div>
             <h2 className="font-display text-xl font-bold text-gray-900">Teller queue</h2>
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              {QUEUE_CONFIG.tellers} tellers · up to {QUEUE_CONFIG.seatsPerTeller} tickets each at the same time · first come, first served
+              {tellers.length} tellers · up to {seatsPerTeller} tickets each at the same time · first come, first served
             </p>
           </div>
         </div>
@@ -153,7 +192,7 @@ export default function TicketQueueBoard({ className = '' }) {
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
             {tellers.map((teller) => (
-              <TellerCard key={teller.id} teller={teller} />
+              <TellerCard key={teller.id} teller={teller} seatsPerTeller={seatsPerTeller} />
             ))}
           </div>
         </div>

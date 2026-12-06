@@ -8,6 +8,9 @@ import { useAuth } from '../context/AuthContext.jsx';
 import CampusMapArt from '../components/CampusMapArt.jsx';
 import TicketQueueBoard from '@shared/src/components/TicketQueueBoard.jsx';
 
+// Live teller queue from the backend (Supabase). Defined once so the board's polling effect stays stable.
+const fetchQueue = () => api('/user/queue');
+
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 function dayMonth(dateStr = '') {
@@ -158,7 +161,7 @@ export default function Dashboard() {
       </Link>
 
       {/* Teller queue (hardcoded demo data, same board as the admin dashboard) */}
-      <TicketQueueBoard className="md:col-span-6" />
+      <TicketQueueBoard className="md:col-span-6" fetchSnapshot={fetchQueue} />
 
       {/* Latest on the board */}
       <section className="rounded-[2rem] border border-gray-200 bg-white p-6 shadow-sm md:col-span-3">

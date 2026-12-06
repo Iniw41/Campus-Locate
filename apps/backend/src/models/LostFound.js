@@ -1,101 +1,90 @@
-// In-memory Lost and Found storage.
-export const tickets = [];
+// Lost and Found tickets in Supabase (tables lost_found_tickets + lost_found_history).
+import { supabase, must } from '../db/supabase.js';
+import { addHistory, historyFor } from '../db/history.js';
+import { hhmm } from '../db/format.js';
 
-let nextId = 1;
+const TABLE = 'lost_found_tickets';
+const HISTORY = 'lost_found_history';
 
-const getCurrentDateTime = () => {
-  const now = new Date();
-  const date = now.toISOString().split('T')[0];
-  const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return { date, time };
-};
+const toTicket = (r, history = []) => ({
+  id: r.id,
+  firstName: r.first_name,
+  lastName: r.last_name,
+  name: r.name,
+  status: r.status,
+  approvalStatus: r.approval_status,
+  lastFound: r.last_found,
+  date: r.occurred_date,
+  time: hhmm(r.occurred_time),
+  item: r.item,
+  description: r.description,
+  image: r.image,
+  createdBy: r.created_by,
+  createdAt: r.created_at,
+  approvedAt: r.approved_at,
+  updatedAt: r.updated_at,
+  history,
+});
 
-export const getAllTickets = () => tickets.slice().reverse();
+async function withHistory(rows) {
+  const history = await historyFor(HISTORY, 'ticket_id', rows.map((r) => r.id));
+  return rows.map((r) => toTicket(r, history.get(r.id)));
+}
 
-export const getTicketById = (id) => tickets.find((t) => t.id === Number(id));
+// Admin: everything, newest first.
+export async function getAllTickets() {
+  return withHistory(must(await supabase.from(TABLE).select('*').order('id', { ascending: false })));
+}
 
-export const createTicket = ({
-  firstName,
-  lastName,
-  name,
-  status,
-  approvalStatus,
-  lastFound,
-  date,
-  time,
-  item,
-  description,
-  image,
-  createdBy,
-}) => {
-  const fName = (firstName || '').trim();
-  const lName = (lastName || '').trim();
-  const fullName = name ? name.trim() : (lName && fName ? `${lName}, ${fName}` : lName || fName);
-  const { date: nowDate, time: nowTime } = getCurrentDateTime();
+// Students: approved tickets plus their own submissions (so they can track pending ones).
+export async function getVisibleTickets(userId) {
+  const rows = must(await supabase.from(TABLE).select('*').or(`approval_status.eq.approved,created_by.eq.${userId}`).order('id', { ascending: false }));
+  return withHistory(rows);
+}
 
-  const ticket = {
-    id: nextId++,
-    firstName: fName,
-    lastName: lName,
-    name: fullName,
-    status: status === 'Found' ? 'Found' : 'Lost',
-    approvalStatus: approvalStatus || 'pending', // 'pending' | 'approved' | 'rejected'
-    lastFound,
-    date,
-    time,
-    item,
-    description,
-    image: image || null,
-    createdBy: createdBy || null,
-    createdAt: new Date().toISOString(),
-    history: [
-      {
-        action: 'Ticket Created',
-        name: fullName || 'Anonymous',
-        date: date || nowDate,
-        time: time || nowTime,
-      },
-    ],
-  };
-  tickets.push(ticket);
-  return ticket;
-};
+export async function getTicketById(id) {
+  const rows = must(await supabase.from(TABLE).select('*').eq('id', id).limit(1));
+  return rows[0] ? (await withHistory(rows))[0] : null;
+}
 
-export const approveTicket = (id, approverName = 'Admin') => {
-  const ticket = getTicketById(id);
-  if (!ticket) return null;
-  ticket.approvalStatus = 'approved';
-  ticket.approvedAt = new Date().toISOString();
-  if (!ticket.history) ticket.history = [];
-  const { date, time } = getCurrentDateTime();
-  ticket.history.push({
-    action: 'Approved by Admin',
-    name: approverName,
-    date,
-    time,
-  });
-  return ticket;
-};
+export async function createTicket({ firstName, lastName, name, status, approvalStatus, lastFound, date, time, item, description, image, createdBy }) {
+  const fullName = name || (lastName && firstName ? `${lastName}, ${firstName}` : lastName || firstName);
+  const [row] = must(
+    await supabase.from(TABLE).insert({
+      first_name: firstName,
+      last_name: lastName,
+      name: fullName,
+      status: status === 'Found' ? 'Found' : 'Lost',
+      approval_status: approvalStatus || 'pending',
+      last_found: lastFound,
+      occurred_date: date,
+      occurred_time: time,
+      item,
+      description,
+      image: image || null,
+      created_by: createdBy || null,
+      approved_at: approvalStatus === 'approved' ? new Date().toISOString() : null,
+    }).select()
+  );
+  await addHistory(HISTORY, 'ticket_id', row.id, 'Ticket Created', fullName || 'Anonymous');
+  return getTicketById(row.id);
+}
 
-export const updateTicketStatus = (id, newStatus, updaterName = 'Admin') => {
-  const ticket = getTicketById(id);
-  if (!ticket) return null;
-  ticket.status = newStatus;
-  ticket.updatedAt = new Date().toISOString();
-  if (!ticket.history) ticket.history = [];
-  const { date, time } = getCurrentDateTime();
-  ticket.history.push({
-    action: `Status changed to ${newStatus}`,
-    name: updaterName,
-    date,
-    time,
-  });
-  return ticket;
-};
+export async function approveTicket(id, approverName = 'Admin') {
+  const rows = must(await supabase.from(TABLE).update({ approval_status: 'approved', approved_at: new Date().toISOString() }).eq('id', id).select('id'));
+  if (!rows[0]) return null;
+  await addHistory(HISTORY, 'ticket_id', id, 'Approved by Admin', approverName);
+  return getTicketById(id);
+}
 
-export const deleteTicket = (id) => {
-  const index = tickets.findIndex((t) => t.id === Number(id));
-  if (index === -1) return false;
-  tickets.splice(index, 1);
-  return true;
-};
+export async function updateTicketStatus(id, newStatus, updaterName = 'Admin') {
+  const rows = must(await supabase.from(TABLE).update({ status: newStatus }).eq('id', id).select('id'));
+  if (!rows[0]) return null;
+  await addHistory(HISTORY, 'ticket_id', id, `Status changed to ${newStatus}`, updaterName);
+  return getTicketById(id);
+}
+
+export async function deleteTicket(id) {
+  const rows = must(await supabase.from(TABLE).delete().eq('id', id).select('id'));
+  return rows.length > 0;
+}

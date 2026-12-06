@@ -1,16 +1,12 @@
 import { Router } from 'express';
-import {
-  listAnnouncements,
-  getAnnouncement,
-  addAnnouncement,
-  editAnnouncement,
-  removeAnnouncement,
-} from '../../controllers/announcementController.js';
+import { wrap } from '../wrap.js';
+import * as c from '../../controllers/announcementController.js';
 
+const h = wrap(c);
 const r = Router();
-r.get('/', listAnnouncements);
-r.get('/:id', getAnnouncement);
-r.post('/', addAnnouncement);
-r.put('/:id', editAnnouncement);
-r.delete('/:id', removeAnnouncement);
+r.get('/', h.listAnnouncements);
+r.get('/:id', h.getAnnouncement);
+r.post('/', h.addAnnouncement);
+r.put('/:id', h.editAnnouncement);
+r.delete('/:id', h.removeAnnouncement);
 export default r;

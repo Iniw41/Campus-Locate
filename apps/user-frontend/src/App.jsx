@@ -10,6 +10,7 @@ import LostAndFound from './pages/LostAndFound.jsx';
 import Announcements from './pages/Announcements.jsx';
 import Events from './pages/Events.jsx';
 import Consultations from './pages/Consultations.jsx';
+import CampusNavigation from './pages/CampusNavigation.jsx';
 
 // Register real pages here as features get built, e.g. { '/navigation': CampusMap }.
 // Any nav item without an entry shows the "coming soon" placeholder.
@@ -19,6 +20,7 @@ const pages = {
   '/consultations': Consultations,
   '/announcements': Announcements,
   '/events': Events,
+  '/navigation': CampusNavigation,
 };
 
 function Protected({ children }) {

@@ -7,17 +7,10 @@ Stack: HTML, CSS, JavaScript, React (Vite), Tailwind CSS, Express.
 ## Run it
 ```bash
 npm install
-npm run dev:api     # backend   http://localhost:4000
-npm run dev:user    # students  http://localhost:5173
-npm run dev:admin   # admins    http://localhost:5174
+npm run dev
 # or everything at once: npm run dev
 ```
-Demo accounts (in-memory, see `apps/backend/src/models/User.js`):
-
-| Portal  | ID / email      | Password   |
-|---------|-----------------|------------|
-| Student | 25-0001-001     | student123 |
-| Admin   | admin@cit.edu   | admin123   |
+passwords are student123 or admin123 by default
 
 ## Structure
 ```
@@ -63,3 +56,7 @@ Events and Announcements accept one optional picture (poster, flyer or photo). T
 ## Notes
 - Set `JWT_SECRET` in `apps/backend/.env` before deploying.
 - Frontend API URL is `VITE_API_URL` (see `.env.example`).
+
+## Database
+
+The backend stores everything in Supabase (PostgreSQL). Setup steps, test accounts and the endpoint list are in [`database/README.md`](database/README.md).

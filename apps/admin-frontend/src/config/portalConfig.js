@@ -8,7 +8,7 @@ export const portal = {
   loginEndpoint: '/admin/auth/login',   // public route; every other /admin route needs an admin token
   meEndpoint: '/admin/me',
   tokenKey: 'campuslocate_admin_token',
-  switchPortal: { text: 'Are you a student, faculty or staff member looking for the campus portal?', label: 'Student login', url: 'http://localhost:5173' },
+  switchPortal: { text: 'Are you a student, faculty or staff member looking for the campus portal?', label: 'Student login', url: 'https://campus-locate-five.vercel.app/login' },
   nav: [
     { label: 'Dashboard', path: '/', icon: 'home' },
     { label: 'Announcements and Posts', path: '/announcements', icon: 'megaphone' },

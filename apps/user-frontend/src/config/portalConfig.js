@@ -9,7 +9,7 @@ export const portal = {
   loginEndpoint: '/user/auth/login',
   meEndpoint: '/user/profile',
   tokenKey: 'campuslocate_user_token',
-  switchPortal: { text: 'Are you a staff member or administrator?', label: 'Admin login', url: 'http://localhost:5174' },
+  switchPortal: { text: 'Are you a staff member or administrator?', label: 'Admin login', url: 'https://campus-locate-admin-frontend.vercel.app/login' },
   // icon names map to lucide icons in components/Sidebar.jsx
   nav: [
     { label: 'Home', path: '/', icon: 'home' },

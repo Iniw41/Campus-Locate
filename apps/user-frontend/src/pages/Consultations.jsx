@@ -1,6 +1,6 @@
 // Student Consultations: browse CIT-U consultation offices, inspect live slot availability,
 // submit a consultation request with reason/concern, and track personal booking status.
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   Calendar,
   Clock,
@@ -29,12 +29,11 @@ import {
   todayYmd,
 } from '@shared/src/consultations.js';
 import {
-  cancelUserConsultation,
-  createConsultationRequest,
-  getSlotAvailability,
-  getUserConsultations,
-  syncConsultationsFromDevBridge,
-} from '@shared/src/consultationStore.js';
+  cancelMyConsultation,
+  fetchMyConsultations,
+  fetchSlotAvailability,
+  requestConsultation,
+} from '../api/consultations.js';
 
 const OFFICE_ICONS = {
   faculty: GraduationCap,
@@ -55,7 +54,6 @@ const REQUEST_FILTERS = [
 
 export default function Consultations() {
   const { user } = useAuth();
-  const studentId = user?.id || 1;
 
   const [officeId, setOfficeId] = useState(CONSULTATION_OFFICES[0].id);
   const [date, setDate] = useState(() => nextWeekdayYmd(new Date()));
@@ -65,37 +63,40 @@ export default function Consultations() {
   const [concern, setConcern] = useState('');
   const [filter, setFilter] = useState('all');
   const [feedback, setFeedback] = useState({ type: '', text: '' });
-  const [version, setVersion] = useState(0);
+  const [slots, setSlots] = useState([]);
+  const [myRequests, setMyRequests] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+  const loadedOnce = useRef(false);
+  const requestSeq = useRef(0);
+
+  // Everything on this page comes from the backend (Supabase). Re-check every few seconds and when the tab
+  // regains focus, so a staff confirmation or decline shows up without a manual refresh.
+  const refresh = useCallback(async () => {
+    const seq = ++requestSeq.current;
+    try {
+      const [slotList, mine] = await Promise.all([fetchSlotAvailability(officeId, date), fetchMyConsultations()]);
+      if (seq !== requestSeq.current) return; // a newer request (different office/date) is already in flight
+      setSlots(slotList);
+      setMyRequests(mine);
+      loadedOnce.current = true;
+    } catch (err) {
+      if (!loadedOnce.current && seq === requestSeq.current) {
+        setFeedback({ type: 'error', text: err.message || 'Could not load consultations. Please try again.' });
+      }
+    }
+  }, [officeId, date]);
 
   useEffect(() => {
-    let active = true;
-    const sync = async () => {
-      const changed = await syncConsultationsFromDevBridge();
-      if (active && changed) setVersion((v) => v + 1);
-    };
-    sync();
-    const timer = setInterval(sync, 2000);
-    window.addEventListener('focus', sync);
+    refresh();
+    const timer = setInterval(refresh, 5000);
+    window.addEventListener('focus', refresh);
     return () => {
-      active = false;
       clearInterval(timer);
-      window.removeEventListener('focus', sync);
+      window.removeEventListener('focus', refresh);
     };
-  }, []);
+  }, [refresh]);
 
   const selectedOffice = useMemo(() => getOfficeById(officeId) || CONSULTATION_OFFICES[0], [officeId]);
-
-  const slots = useMemo(
-    () => getSlotAvailability(officeId, date, studentId),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [officeId, date, studentId, version]
-  );
-
-  const myRequests = useMemo(
-    () => getUserConsultations(studentId),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [studentId, version]
-  );
 
   const filteredRequests = useMemo(() => {
     if (filter === 'active') return myRequests.filter((r) => ['pending', 'confirmed'].includes(r.status));
@@ -123,24 +124,20 @@ export default function Consultations() {
     setFeedback({ type: '', text: '' });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setFeedback({ type: '', text: '' });
+    setSubmitting(true);
     try {
-      const created = createConsultationRequest({
+      const created = await requestConsultation({
         officeId,
         date,
         time: selectedTime,
         reasonCategory,
         concern,
         departmentDetail,
-        student: {
-          id: studentId,
-          loginId: user?.loginId || '25-0001-001',
-          name: user?.name || 'Student',
-        },
       });
-      setVersion((v) => v + 1);
       setSelectedTime('');
       setConcern('');
       setDepartmentDetail('');
@@ -150,16 +147,20 @@ export default function Consultations() {
           created.time
         )}). Booked at ${fmtBookedAt(created.bookedAt)}.`,
       });
+      await refresh();
     } catch (err) {
       setFeedback({ type: 'error', text: err.message });
+      refresh(); // the slot may have just been taken; show the latest availability
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleCancel = (id) => {
+  const handleCancel = async (id) => {
     try {
-      cancelUserConsultation(id, user?.name || 'Student');
-      setVersion((v) => v + 1);
+      await cancelMyConsultation(id);
       setFeedback({ type: 'success', text: 'Your consultation request has been cancelled.' });
+      await refresh();
     } catch (err) {
       setFeedback({ type: 'error', text: err.message });
     }

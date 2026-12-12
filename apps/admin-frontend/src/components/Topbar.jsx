@@ -1,22 +1,18 @@
 // Admin Topbar — with live notification bell dropdown.
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Bell, ChevronDown, LogOut, HeartHandshake, AlertTriangle, Package, Clock, X } from 'lucide-react';
+import { Bell, ChevronDown, LogOut, HeartHandshake, AlertTriangle, Package, Clock, CalendarDays, X } from 'lucide-react';
 import profileDefault from '@shared/assets/profile-placeholder.png';
 import { useAuth } from '../context/AuthContext.jsx';
 import { portal } from '../config/portalConfig.js';
 import ThemeToggle from './ThemeToggle.jsx';
-import {
-  getAdminNotifications,
-  markAdminNotifRead,
-  markAllAdminNotifsRead,
-  syncAdminNotificationsFromConsultations,
-} from '@shared/src/notificationStore.js';
+import { api } from '../api/client.js';
 
 const TYPE_ICON = {
   new_consultation:  <HeartHandshake size={15} className="text-maroon" />,
   slot_conflict:     <AlertTriangle size={15} className="text-amber-600" />,
   new_lost_item:     <Package size={15} className="text-blue-500" />,
   pending_reminder:  <Clock size={15} className="text-orange-500" />,
+  new_event_submission: <CalendarDays size={15} className="text-maroon" />,
 };
 
 function timeAgo(iso) {
@@ -38,15 +34,18 @@ export default function Topbar({ title }) {
   const menuRef = useRef(null);
   const bellRef = useRef(null);
 
-  const refreshNotifs = useCallback(() => {
-    syncAdminNotificationsFromConsultations();
-    setNotifs(getAdminNotifications());
+  // Notifications are stored in the database; fetch them and re-check every few seconds.
+  const refreshNotifs = useCallback(async () => {
+    try {
+      setNotifs((await api('/admin/notifications')).notifications);
+    } catch {
+      /* keep showing the last list if the request fails */
+    }
   }, []);
 
-  // Poll every 3 seconds
   useEffect(() => {
     refreshNotifs();
-    const t = setInterval(refreshNotifs, 3000);
+    const t = setInterval(refreshNotifs, 5000);
     window.addEventListener('focus', refreshNotifs);
     return () => { clearInterval(t); window.removeEventListener('focus', refreshNotifs); };
   }, [refreshNotifs]);
@@ -69,13 +68,13 @@ export default function Topbar({ title }) {
     setMenuOpen(false);
   }
 
-  function handleMarkRead(id) {
-    markAdminNotifRead(id);
+  async function handleMarkRead(id) {
+    try { await api(`/admin/notifications/${id}/read`, { method: 'PATCH' }); } catch { /* ignore */ }
     refreshNotifs();
   }
 
-  function handleMarkAllRead() {
-    markAllAdminNotifsRead();
+  async function handleMarkAllRead() {
+    try { await api('/admin/notifications/read-all', { method: 'PATCH' }); } catch { /* ignore */ }
     refreshNotifs();
   }
 

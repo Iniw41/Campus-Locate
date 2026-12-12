@@ -1,7 +1,7 @@
 // Admin Consultations: inspect requests grouped by schedule slot, compare exact booking timestamps
 // ("who booked first") and student reasons/concerns. Confirm, complete, or cancel with reason.
 // Admin does NOT reschedule — cancellation notifies the student to rebook.
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   Calendar,
   Clock,
@@ -30,13 +30,10 @@ import {
   getSlotLabel,
 } from '@shared/src/consultations.js';
 import {
-  getAdminConsultationsWithQueue,
-  cancelByAdmin,
-  resetDemoConsultations,
-  syncConsultationsFromDevBridge,
-  updateAdminConsultationStatus,
-} from '@shared/src/consultationStore.js';
-import { syncAdminNotificationsFromConsultations } from '@shared/src/notificationStore.js';
+  cancelConsultationAsAdmin,
+  changeConsultationStatus,
+  fetchAdminConsultations,
+} from '../api/consultations.js';
 
 const inputCls =
   'w-full rounded-xl border border-gray-300 bg-field px-3.5 py-2.5 text-sm outline-none transition focus:border-maroon focus:ring-2 focus:ring-maroon/20';
@@ -71,30 +68,29 @@ export default function Consultations() {
   const [showCancelPanel, setShowCancelPanel] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [feedback, setFeedback] = useState({ type: '', text: '' });
-  const [version, setVersion] = useState(0);
+  const [allItems, setAllItems] = useState([]);
+  const loadedOnce = useRef(false);
 
-  useEffect(() => {
-    let active = true;
-    const sync = async () => {
-      const changed = await syncConsultationsFromDevBridge();
-      if (active && changed) setVersion((v) => v + 1);
-      syncAdminNotificationsFromConsultations();
-    };
-    sync();
-    const timer = setInterval(sync, 2000);
-    window.addEventListener('focus', sync);
-    return () => {
-      active = false;
-      clearInterval(timer);
-      window.removeEventListener('focus', sync);
-    };
+  // Requests come from the backend (Supabase). Re-check every few seconds and on focus so new student
+  // bookings and cancellations appear without a manual refresh.
+  const refresh = useCallback(async () => {
+    try {
+      setAllItems(await fetchAdminConsultations());
+      loadedOnce.current = true;
+    } catch (err) {
+      if (!loadedOnce.current) setFeedback({ type: 'error', text: err.message || 'Could not load consultations.' });
+    }
   }, []);
 
-  const allItems = useMemo(
-    () => getAdminConsultationsWithQueue(),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [version]
-  );
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, 5000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [refresh]);
 
   const counts = useMemo(() => {
     const pending = allItems.filter((i) => i.status === 'pending').length;
@@ -180,14 +176,14 @@ export default function Consultations() {
     setTimeout(() => setFeedback({ type: '', text: '' }), 4000);
   }
 
-  function handleStatusChange(id, status, opts = {}) {
+  async function handleStatusChange(id, status, opts = {}) {
     try {
-      const { record, declinedCount } = updateAdminConsultationStatus(
-        id,
-        { status, adminNote: opts.adminNote ?? adminNote, autoDeclineConflicts: opts.autoDeclineConflicts ?? false },
-        staffName
-      );
-      setVersion((v) => v + 1);
+      const { consultation: record, declinedCount } = await changeConsultationStatus(id, {
+        status,
+        adminNote: opts.adminNote ?? adminNote,
+        autoDeclineConflicts: opts.autoDeclineConflicts ?? false,
+      });
+      await refresh();
       if (status === 'confirmed') {
         flash(
           'success',
@@ -203,18 +199,19 @@ export default function Consultations() {
       if (['declined', 'completed'].includes(status)) setSelectedId(null);
     } catch (err) {
       flash('error', err.message);
+      refresh(); // another admin may have changed this request; show the latest state
     }
   }
 
-  function handleCancelByAdmin(e) {
+  async function handleCancelByAdmin(e) {
     e.preventDefault();
     if (!cancelReason.trim()) {
       flash('error', 'Please enter a cancellation reason so the student knows why.');
       return;
     }
     try {
-      cancelByAdmin(selected.id, cancelReason.trim(), staffName);
-      setVersion((v) => v + 1);
+      await cancelConsultationAsAdmin(selected.id, cancelReason.trim());
+      await refresh();
       flash('success', 'Booking cancelled. Student has been notified to rebook.');
       setSelectedId(null);
       setShowCancelPanel(false);
@@ -224,11 +221,9 @@ export default function Consultations() {
     }
   }
 
-  function handleReset() {
-    resetDemoConsultations();
-    setVersion((v) => v + 1);
-    setSelectedId(null);
-    flash('info', 'Demo data has been reset.');
+  async function handleRefresh() {
+    await refresh();
+    flash('info', 'Consultation list is up to date.');
   }
 
   return (
@@ -294,10 +289,10 @@ export default function Consultations() {
 
         <button
           type="button"
-          onClick={handleReset}
+          onClick={handleRefresh}
           className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-600 hover:border-maroon hover:text-maroon"
         >
-          <RotateCcw size={13} /> Reset Demo
+          <RotateCcw size={13} /> Refresh
         </button>
       </div>
 

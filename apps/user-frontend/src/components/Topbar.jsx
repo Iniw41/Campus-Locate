@@ -1,15 +1,11 @@
 // User Topbar — with live notification bell dropdown.
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Bell, ChevronDown, LogOut, HeartHandshake, Search, Megaphone, X } from 'lucide-react';
+import { Bell, ChevronDown, LogOut, HeartHandshake, Search, Megaphone, CalendarDays, Ticket, X } from 'lucide-react';
 import profileDefault from '@shared/assets/profile-placeholder.png';
 import { useAuth } from '../context/AuthContext.jsx';
 import { portal } from '../config/portalConfig.js';
 import ThemeToggle from './ThemeToggle.jsx';
-import {
-  getUserNotifications,
-  markUserNotifRead,
-  markAllUserNotifsRead,
-} from '@shared/src/notificationStore.js';
+import { api } from '../api/client.js';
 
 const TYPE_ICON = {
   consultation_confirmed: <HeartHandshake size={15} className="text-emerald-600" />,
@@ -17,6 +13,11 @@ const TYPE_ICON = {
   consultation_cancelled: <HeartHandshake size={15} className="text-amber-600" />,
   lost_item_match:        <Search size={15} className="text-blue-500" />,
   announcement_posted:    <Megaphone size={15} className="text-maroon" />,
+  lost_item_approved:     <Search size={15} className="text-emerald-600" />,
+  event_posted:           <CalendarDays size={15} className="text-maroon" />,
+  event_approved:         <CalendarDays size={15} className="text-emerald-600" />,
+  event_rejected:         <CalendarDays size={15} className="text-red-500" />,
+  queue_called:           <Ticket size={15} className="text-maroon" />,
 };
 
 function timeAgo(iso) {
@@ -38,16 +39,21 @@ export default function Topbar({ title }) {
   const menuRef = useRef(null);
   const bellRef = useRef(null);
 
-  const studentId = user?.id;
+  const userId = user?.id;
 
-  const refreshNotifs = useCallback(() => {
-    if (studentId) setNotifs(getUserNotifications(studentId));
-  }, [studentId]);
+  // Notifications are stored in the database; fetch them and re-check every few seconds.
+  const refreshNotifs = useCallback(async () => {
+    if (!userId) return;
+    try {
+      setNotifs((await api('/user/notifications')).notifications);
+    } catch {
+      /* keep showing the last list if the request fails */
+    }
+  }, [userId]);
 
-  // Poll for new notifications every 3 seconds
   useEffect(() => {
     refreshNotifs();
-    const t = setInterval(refreshNotifs, 3000);
+    const t = setInterval(refreshNotifs, 5000);
     window.addEventListener('focus', refreshNotifs);
     return () => { clearInterval(t); window.removeEventListener('focus', refreshNotifs); };
   }, [refreshNotifs]);
@@ -70,13 +76,13 @@ export default function Topbar({ title }) {
     setMenuOpen(false);
   }
 
-  function handleMarkRead(id) {
-    markUserNotifRead(studentId, id);
+  async function handleMarkRead(id) {
+    try { await api(`/user/notifications/${id}/read`, { method: 'PATCH' }); } catch { /* ignore */ }
     refreshNotifs();
   }
 
-  function handleMarkAllRead() {
-    markAllUserNotifsRead(studentId);
+  async function handleMarkAllRead() {
+    try { await api('/user/notifications/read-all', { method: 'PATCH' }); } catch { /* ignore */ }
     refreshNotifs();
   }
 
